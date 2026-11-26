@@ -1,0 +1,4 @@
+schemas/gschemas.compiled
+*/schemas/gschemas.compiled
+dist/
+*.zip

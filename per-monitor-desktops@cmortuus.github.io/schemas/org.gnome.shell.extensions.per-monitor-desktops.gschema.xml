@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.per-monitor-desktops"
+          path="/org/gnome/shell/extensions/per-monitor-desktops/">
+    <key name="num-desktops" type="i">
+      <range min="2" max="12"/>
+      <default>4</default>
+      <summary>Number of desktops per monitor</summary>
+    </key>
+    <key name="animate" type="b">
+      <default>false</default>
+      <summary>Slide the switched monitor when changing desktops</summary>
+    </key>
+    <key name="show-osd" type="b">
+      <default>true</default>
+      <summary>Show a "Desktop N" popup on the switched monitor</summary>
+    </key>
+    <key name="show-indicator" type="b">
+      <default>true</default>
+      <summary>Show the per-monitor desktop numbers in the top bar</summary>
+    </key>
+    <key name="restore-session" type="b">
+      <default>true</default>
+      <summary>Reopen apps and put their windows back at login</summary>
+    </key>
+    <key name="restore-exclude" type="as">
+      <default>[]</default>
+      <summary>App ids (e.g. org.gnome.Nautilus) never to reopen</summary>
+    </key>
+    <key name="debug" type="b">
+      <default>false</default>
+      <summary>Log switches, window moves and resizes to the journal ([pmd] prefix)</summary>
+    </key>
+    <key name="saved-state" type="s">
+      <default>''</default>
+      <summary>Internal: the workspace settings to restore when disabled</summary>
+    </key>
+  </schema>
+</schemalist>

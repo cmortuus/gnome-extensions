@@ -1,0 +1,17 @@
+# If something (e.g. an app left running from the previous login) started
+# xdg-desktop-portal before the GNOME session was up, it runs without its
+# GNOME backend and apps fall back to light mode. Once the session is up,
+# restart it so it picks up xdg-desktop-portal-gnome. try-restart does
+# nothing if the portal isn't running yet.
+# Undo: systemctl --user disable portal-restart-after-session.service && rm this file
+[Unit]
+Description=Restart xdg-desktop-portal if it started before the graphical session
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl --user try-restart xdg-desktop-portal.service
+
+[Install]
+WantedBy=graphical-session.target

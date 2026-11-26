@@ -1,0 +1,10 @@
+{
+  "uuid": "per-monitor-desktops@cmortuus.github.io",
+  "name": "Per-Monitor Desktops",
+  "description": "Independent desktops (workspaces) on each monitor: the workspace hotkeys switch only the monitor under the mouse cursor. Also reopens your apps and puts their windows back at login.",
+  "shell-version": ["50"],
+  "session-modes": ["user", "unlock-dialog"],
+  "settings-schema": "org.gnome.shell.extensions.per-monitor-desktops",
+  "url": "https://github.com/cmortuus/gnome-extensions",
+  "version": 1
+}
