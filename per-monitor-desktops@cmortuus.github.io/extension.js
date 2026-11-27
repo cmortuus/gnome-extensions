@@ -32,6 +32,7 @@ import Clutter from 'gi://Clutter';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+import {ExtensionState} from 'resource:///org/gnome/shell/misc/extensionUtils.js';
 
 import {SessionKeeper} from './session.js';
 
@@ -46,6 +47,12 @@ const BINDINGS = [
 ];
 
 const SKIP_TYPES = [Meta.WindowType.DESKTOP, Meta.WindowType.DOCK];
+
+const TILING_ASSISTANT = 'tiling-assistant@ubuntu.com';
+// Desktop Icons NG refocuses the top window after every workspace switch.
+// If that window has just been moved to another workspace, the focus call
+// switches workspace again. It never means to switch, so we undo those.
+const DING_FILE = 'ding@rastersoft.com/';
 
 const HOOKED_METHODS = ['move_resize_frame', 'move_frame', 'maximize', 'unmaximize',
     'set_maximize_flags', 'set_unmaximize_flags', 'make_fullscreen', 'unmake_fullscreen',
@@ -97,6 +104,11 @@ export default class PerMonitorDesktops extends Extension {
         this._connect(this._settings, 'changed::show-indicator', () => this._syncIndicator());
         this._connect(this._settings, 'changed::debug', () => this._syncCallHooks());
         this._syncCallHooks();
+        this._connect(Main.extensionManager, 'extension-state-changed', (m, ext) => {
+            if (ext.uuid === TILING_ASSISTANT)
+                this._syncTilingAssistant();
+        });
+        this._syncTilingAssistant();
 
         for (const actor of global.get_window_actors())
             this._trackWindow(actor.meta_window);
@@ -127,6 +139,10 @@ export default class PerMonitorDesktops extends Extension {
             Meta.Window.prototype[name] = orig;
         this._hooks = null;
 
+        if (this._tilingAssistant && this._ourChange > 0)
+            this._tilingAssistant._ignoreWsChange = false;
+        this._tilingAssistant = null;
+        this._ourChange = 0;
         delete this._wsAnim.animateSwitch;
         this._wsAnim = null;
 
@@ -148,6 +164,47 @@ export default class PerMonitorDesktops extends Extension {
 
     _connect(obj, signal, cb) {
         this._signals.push([obj, obj.connect(signal, cb)]);
+    }
+
+    // Bracket every window move / workspace activation we make ourselves.
+    // Tiling Assistant untiles a tiled window whenever its workspace changes
+    // (meant for when the user moves it), so our behind-the-scenes swaps
+    // would snap tiled windows back to their old size. It has its own
+    // "ignore workspace changes" flag; set it while we move windows.
+    _beginOurChange() {
+        if (this._ourChange++ === 0 && this._tilingAssistant) {
+            this._taPrevIgnore = this._tilingAssistant._ignoreWsChange;
+            this._tilingAssistant._ignoreWsChange = true;
+        }
+    }
+
+    _endOurChange() {
+        if (--this._ourChange === 0 && this._tilingAssistant)
+            this._tilingAssistant._ignoreWsChange = this._taPrevIgnore ?? false;
+    }
+
+    // Load Tiling Assistant's TilingWindowManager class. The module URL is
+    // the one Tiling Assistant imports itself, so GJS hands back the same
+    // instance.
+    async _syncTilingAssistant() {
+        const ext = Main.extensionManager.lookup(TILING_ASSISTANT);
+        if (!ext || ext.state !== ExtensionState.ACTIVE) {
+            this._tilingAssistant = null;
+            return;
+        }
+        if (this._tilingAssistant)
+            return;
+        try {
+            const uri = ext.dir.get_child('src').get_child('extension')
+                .get_child('tilingWindowManager.js').get_uri();
+            const mod = await import(uri);
+            if (this._wsManager && typeof mod.TilingWindowManager?._onWindowWorkspaceChanged === 'function') {
+                this._tilingAssistant = mod.TilingWindowManager;
+                this._log('Tiling Assistant found: it will ignore our window moves');
+            }
+        } catch (e) {
+            console.warn(`[pmd] could not hook Tiling Assistant: ${e.message}`);
+        }
     }
 
     // --- logging ------------------------------------------------------------
@@ -200,7 +257,8 @@ export default class PerMonitorDesktops extends Extension {
             },
             'workspace-changed', () => {
                 this._session?.markDirty();
-                if (!this._ourChange && this._debug())
+                if (!this._ourChange && this._debug() && w.title &&
+                    [Meta.WindowType.NORMAL, Meta.WindowType.DIALOG].includes(w.get_window_type()))
                     this._log(`EXTERNAL workspace move: ${this._describe(w)} via ${callerStack()}`);
             },
             'unmanaged', () => {
@@ -224,9 +282,13 @@ export default class PerMonitorDesktops extends Extension {
                 if (typeof orig !== 'function')
                     continue;
                 Meta.Window.prototype[name] = function (...args) {
-                    if (!self._ourChange) {
+                    const stack = callerStack();
+                    // Skip our own calls, but not another extension reacting
+                    // to them (its frames are file:// URLs).
+                    if (!self._ourChange || stack.includes('file://')) {
                         self._log(`CALL ${name}(${args.map(fmt).join(', ')}) on ` +
-                            `${self._describe(this)} from ${callerStack()}`);
+                            `${self._describe(this)} from ${stack}` +
+                            `${self._ourChange ? ' [during our switch]' : ''}`);
                     }
                     return orig.apply(this, args);
                 };
@@ -355,14 +417,14 @@ export default class PerMonitorDesktops extends Extension {
             const fromActors = animate
                 ? this._visibleActors(wsActive, monitor, focusWindow) : [];
 
-            this._ourChange++;
+            this._beginOurChange();
             try {
                 // Keep every other monitor visually unchanged.
                 this._swapOtherMonitors(monitor, active, target);
                 this._activate(wsTarget,
                     focusWindow ?? this._topWindow(wsTarget, monitor));
             } finally {
-                this._ourChange--;
+                this._endOurChange();
             }
             this._lastActive = target;
 
@@ -402,15 +464,21 @@ export default class PerMonitorDesktops extends Extension {
         if (this._ourChange || from === to || from >= this._wsManager.n_workspaces)
             return;
 
-        this._log(`EXTERNAL workspace switch ws${from} -> ws${to}, via ${callerStack()}`);
+        const stack = callerStack();
+        const spurious = stack.includes(DING_FILE);
+        this._log(`EXTERNAL workspace switch ws${from} -> ws${to}, via ${stack}` +
+            `${spurious ? ' -> undoing (Desktop Icons refocus, not a real switch)' : ''}`);
         this._cancelFixup();
+        const run = spurious
+            ? () => this._undoSwitch(from, to)
+            : () => this._fixupExternal(from, to);
         const laters = global.compositor.get_laters();
         const id = laters.add(Meta.LaterType.BEFORE_REDRAW, () => {
             this._pendingFixup = null;
-            this._fixupExternal(from, to);
+            run();
             return GLib.SOURCE_REMOVE;
         });
-        this._pendingFixup = {id, run: () => this._fixupExternal(from, to)};
+        this._pendingFixup = {id, run};
     }
 
     _cancelFixup() {
@@ -446,11 +514,11 @@ export default class PerMonitorDesktops extends Extension {
         const animate = this._settings.get_boolean('animate') && !Main.overview.visible;
         const wsFrom = this._wsManager.get_workspace_by_index(from);
         this._finishAnimation();
-        this._ourChange++;
+        this._beginOurChange();
         try {
             this._swapOtherMonitors(monitor, from, to);
         } finally {
-            this._ourChange--;
+            this._endOurChange();
         }
         const row = this._labels[monitor];
         if (animate) {
@@ -465,17 +533,37 @@ export default class PerMonitorDesktops extends Extension {
         this._showOsd(monitor, row[to]);
     }
 
+    // Put the previous workspace back, focusing the top window on the
+    // cursor's monitor, as if the switch never happened.
+    _undoSwitch(from, to) {
+        if (this._wsManager.get_active_workspace_index() !== to)
+            return;
+        const ws = this._wsManager.get_workspace_by_index(from);
+        if (!ws)
+            return;
+        const monitor = global.display.get_current_monitor();
+        this._beginOurChange();
+        try {
+            this._activate(ws, this._topWindow(ws, monitor));
+        } finally {
+            this._endOurChange();
+        }
+        this._lastActive = from;
+        this._updateIndicator();
+        this._log(`  undone: back on ws${from}`);
+    }
+
     _moveWindow(window, desktop) {
         const monitor = window.get_monitor();
         const target = this._labels[monitor].indexOf(desktop);
         this._log(`MOVE ${this._describe(window)} to desktop ${desktop + 1} (ws${target})`);
         if (target < 0 || target === this._wsManager.get_active_workspace_index())
             return;
-        this._ourChange++;
+        this._beginOurChange();
         try {
             window.change_workspace(this._wsManager.get_workspace_by_index(target));
         } finally {
-            this._ourChange--;
+            this._endOurChange();
         }
         // Follow the window, like GNOME does.
         this._switchMonitor(monitor, desktop, window);

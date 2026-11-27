@@ -162,10 +162,15 @@ across the one monitor that changed.
   slides every monitor during the swipe.
 - Other extensions that manage workspaces, such as workspace indicators or
   matrix and grid workspace layouts, are likely to conflict.
-- **Tiling Assistant** (on by default in Ubuntu) can move and resize windows
-  on its own: tile groups, the tiling popup, and restoring tiles. If windows
-  jump or resize unexpectedly, turn on Debug logging; its calls show up with
+- **Tiling Assistant** (on by default in Ubuntu) untiles a window whenever
+  its workspace changes. The extension tells it to ignore the moves it makes
+  behind the scenes, so tiled windows keep their size. Tiling Assistant still
+  moves and resizes windows on its own (tile groups, the tiling popup,
+  restoring tiles); with Debug logging on, its calls show up with
   `tiling-assistant` in the file path.
+- **Desktop Icons (DING)**, also on by default in Ubuntu, refocuses a window
+  after every switch. When that would switch workspace again, the extension
+  undoes it; the log shows `undoing (Desktop Icons refocus…)`.
 
 ## Troubleshooting
 

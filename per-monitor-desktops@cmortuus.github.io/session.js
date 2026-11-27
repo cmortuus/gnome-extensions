@@ -398,7 +398,7 @@ export class SessionKeeper {
         const geo = Main.layoutManager.monitors[m];
         ext._log(`session: placing "${win.title}" (${rec.app}) on mon${m} desktop ${rec.desktop + 1}`);
 
-        ext._ourChange++;
+        ext._beginOurChange();
         try {
             if (win.is_fullscreen())
                 win.unmake_fullscreen();
@@ -431,7 +431,7 @@ export class SessionKeeper {
         } catch (e) {
             console.error(`[pmd] could not place "${win.title}": ${e.message}`);
         } finally {
-            ext._ourChange--;
+            ext._endOurChange();
         }
     }
 }

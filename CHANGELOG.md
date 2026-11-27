@@ -2,6 +2,18 @@
 
 ## Per-Monitor Desktops
 
+### 2 — 2026-11-27
+
+- Fix: tiled windows on other monitors no longer snap back to their old size
+  on every switch. Tiling Assistant untiles a window whenever its workspace
+  changes; it now ignores the extension's behind-the-scenes moves.
+- Fix: a switch could bounce straight back. Desktop Icons (DING) refocuses
+  the top window after every switch, and if that window had just been moved
+  to a hidden desktop, the refocus switched workspace again. Those switches
+  are now undone before they're drawn.
+- Debug log: other extensions' window calls are logged even when they happen
+  in reaction to one of our switches; less noise from popups and tooltips.
+
 ### 1 — 2026-11-26
 
 First release.
