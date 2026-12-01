@@ -28,6 +28,9 @@ export default class PerMonitorDesktopsPrefs extends ExtensionPreferences {
             ['show-osd', 'Show popup on switch', 'A "Desktop N" popup on the monitor that changed'],
             ['show-indicator', 'Show top bar indicator', 'Current desktop of each monitor, left to right'],
             ['animate', 'Slide animation', 'Slide only the monitor that changed'],
+            ['dock-cycle', 'Dock click cycles windows in order',
+                'Each click on a focused app goes to its next window, across monitors and desktops. ' +
+                'Needs the dock\'s click action set to "Cycle through windows".'],
             ['debug', 'Debug logging', "Log to the journal: journalctl --user -f -o cat | grep -F '[pmd]'"],
         ]) {
             const row = new Adw.SwitchRow({title, subtitle});

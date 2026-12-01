@@ -6,5 +6,5 @@
   "session-modes": ["user", "unlock-dialog"],
   "settings-schema": "org.gnome.shell.extensions.per-monitor-desktops",
   "url": "https://github.com/cmortuus/gnome-extensions",
-  "version": 2
+  "version": 3
 }

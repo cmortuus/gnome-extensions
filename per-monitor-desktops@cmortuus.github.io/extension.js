@@ -49,6 +49,7 @@ const BINDINGS = [
 const SKIP_TYPES = [Meta.WindowType.DESKTOP, Meta.WindowType.DOCK];
 
 const TILING_ASSISTANT = 'tiling-assistant@ubuntu.com';
+const DOCKS = ['ubuntu-dock@ubuntu.com', 'dash-to-dock@micxgx.gmail.com'];
 // Desktop Icons NG refocuses the top window after every workspace switch.
 // If that window has just been moved to another workspace, the focus call
 // switches workspace again. It never means to switch, so we undo those.
@@ -107,8 +108,19 @@ export default class PerMonitorDesktops extends Extension {
         this._connect(Main.extensionManager, 'extension-state-changed', (m, ext) => {
             if (ext.uuid === TILING_ASSISTANT)
                 this._syncTilingAssistant();
+            if (DOCKS.includes(ext.uuid))
+                this._syncDock();
         });
+        this._connect(this._settings, 'changed::dock-cycle', () => this._syncDock());
         this._syncTilingAssistant();
+        this._syncDock();
+
+        // Fullscreen games (and some other apps) move themselves between
+        // monitors. If a window on a hidden desktop does that, it would land
+        // on one of the *other* monitor's desktops and seem to vanish.
+        this._monitorOf = new WeakMap();
+        this._connect(global.display, 'window-entered-monitor', (d, m, w) => this._onWindowMonitorChanged(w));
+        this._connect(global.display, 'window-left-monitor', (d, m, w) => this._onWindowMonitorChanged(w));
 
         for (const actor of global.get_window_actors())
             this._trackWindow(actor.meta_window);
@@ -142,6 +154,8 @@ export default class PerMonitorDesktops extends Extension {
         if (this._tilingAssistant && this._ourChange > 0)
             this._tilingAssistant._ignoreWsChange = false;
         this._tilingAssistant = null;
+        this._unpatchDock();
+        this._monitorOf = null;
         this._ourChange = 0;
         delete this._wsAnim.animateSwitch;
         this._wsAnim = null;
@@ -207,6 +221,117 @@ export default class PerMonitorDesktops extends Extension {
         }
     }
 
+    // --- dock: cycle through an app's windows -------------------------------
+
+    // With the dock's click action set to "Cycle through windows", each click
+    // on a focused app goes to its next window. The dock's own version orders
+    // windows by most-recently-used and forgets its place after 3 seconds, so
+    // slow clicks bounce between the two most recent windows. Replace it with
+    // a fixed order: monitors left to right, then desktop, then opening order.
+    // Activating a window on a hidden desktop then switches just that
+    // window's monitor (via the outside-switch fix-up).
+    async _syncDock() {
+        const ext = DOCKS.map(u => Main.extensionManager.lookup(u))
+            .find(e => e?.state === ExtensionState.ACTIVE);
+        if (!ext || !this._settings.get_boolean('dock-cycle')) {
+            this._unpatchDock();
+            return;
+        }
+        if (this._dockProto)
+            return;
+        try {
+            const mod = await import(ext.dir.get_child('appIcons.js').get_uri());
+            const proto = mod.DockAbstractAppIcon?.prototype;
+            if (!this._wsManager || !proto || typeof proto._cycleThroughWindows !== 'function')
+                return;
+            const self = this;
+            this._dockProto = proto;
+            this._dockOrig = proto._cycleThroughWindows;
+            proto._cycleThroughWindows = function (reversed) {
+                self._cycleWindows(this.getInterestingWindows(), reversed);
+            };
+            this._log(`dock found (${ext.uuid}): clicks cycle windows in a fixed order`);
+        } catch (e) {
+            console.warn(`[pmd] could not hook the dock: ${e.message}`);
+        }
+    }
+
+    _unpatchDock() {
+        if (this._dockProto) {
+            this._dockProto._cycleThroughWindows = this._dockOrig;
+            this._dockProto = null;
+            this._dockOrig = null;
+        }
+    }
+
+    _cycleWindows(windows, reversed) {
+        if (!windows?.length)
+            return;
+        const monitors = Main.layoutManager.monitors;
+        const active = this._wsManager.get_active_workspace_index();
+        const key = w => {
+            const m = w.get_monitor();
+            const ws = w.is_on_all_workspaces() ? active : w.get_workspace()?.index() ?? active;
+            return [monitors[m]?.x ?? 0, monitors[m]?.y ?? 0,
+                this._labels[m]?.[ws] ?? ws, w.get_stable_sequence()];
+        };
+        const sorted = windows.slice().sort((a, b) => {
+            const ka = key(a), kb = key(b);
+            for (let i = 0; i < ka.length; i++) {
+                if (ka[i] !== kb[i])
+                    return ka[i] - kb[i];
+            }
+            return 0;
+        });
+        const current = sorted.indexOf(global.display.focus_window);
+        const n = sorted.length;
+        const next = current < 0 ? 0 : (current + (reversed ? n - 1 : 1)) % n;
+        this._log(`DOCK cycle ${next + 1}/${n}: ${this._describe(sorted[next])}`);
+        Main.activateWindow(sorted[next]);
+    }
+
+    // --- windows that move themselves to another monitor --------------------
+
+    _onWindowMonitorChanged(w) {
+        if (!this._monitorOf || !this._tracked?.has(w))
+            return;
+        const prev = this._monitorOf.get(w);
+        const now = w.get_monitor();
+        if (prev === undefined || prev === now || now < 0) {
+            this._monitorOf.set(w, now);
+            return;
+        }
+        const ws = w.get_workspace();
+        const hidden = ws && !ws.active && !w.is_on_all_workspaces();
+        if (this._ourChange || !hidden || prev >= Main.layoutManager.monitors.length) {
+            // Visible windows can be dragged between monitors; that's fine.
+            this._monitorOf.set(w, now);
+            return;
+        }
+        this._pendingMoveBack ??= new WeakSet();
+        if (this._pendingMoveBack.has(w))
+            return;
+        this._pendingMoveBack.add(w);
+        this._log(`window on a hidden desktop moved itself mon${prev} -> mon${now}, ` +
+            `moving it back: ${this._describe(w)}`);
+        // Not from inside the window's own move; do it right after. (The
+        // window is hidden, so a redraw-based later might not run soon.)
+        GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+            this._pendingMoveBack?.delete(w);
+            if (this._tracked?.has(w) && w.get_monitor() !== prev &&
+                prev < Main.layoutManager.monitors.length) {
+                this._beginOurChange();
+                try {
+                    w.move_to_monitor(prev);
+                } finally {
+                    this._endOurChange();
+                }
+                this._monitorOf?.set(w, w.get_monitor());
+            }
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
     // --- logging ------------------------------------------------------------
 
     _debug() {
@@ -238,10 +363,21 @@ export default class PerMonitorDesktops extends Extension {
             return;
         this._tracked.add(w);
         this._rects.set(w, w.get_frame_rect());
+        this._monitorOf?.set(w, w.get_monitor());
         this._session?.markDirty();
         w.connectObject(
-            'position-changed', () => this._session?.markDirty(),
-            'notify::minimized', () => this._session?.markDirty(),
+            'position-changed', () => {
+                this._session?.markDirty();
+                // window-entered-monitor isn't sent for hidden windows.
+                this._onWindowMonitorChanged(w);
+            },
+            'notify::minimized', () => {
+                this._session?.markDirty();
+                if (this._debug() && w.get_window_type() === Meta.WindowType.NORMAL) {
+                    this._log(`${w.minimized ? 'MINIMIZED' : 'UNMINIMIZED'} ${this._describe(w)}` +
+                        `${this._ourChange ? ' [during our switch]' : ''}`);
+                }
+            },
             'notify::title', () => this._session?.markDirty(),
             'size-changed', () => {
                 this._session?.markDirty();

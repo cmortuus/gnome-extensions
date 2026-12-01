@@ -19,6 +19,11 @@
       <default>true</default>
       <summary>Show the per-monitor desktop numbers in the top bar</summary>
     </key>
+    <key name="dock-cycle" type="b">
+      <default>true</default>
+      <summary>Dock: clicking a focused app goes to its next window, in a fixed order</summary>
+      <description>Applies when the dock's click action is "Cycle through windows" (Ubuntu Dock or Dash to Dock).</description>
+    </key>
     <key name="restore-session" type="b">
       <default>true</default>
       <summary>Reopen apps and put their windows back at login</summary>

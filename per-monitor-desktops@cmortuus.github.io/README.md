@@ -20,6 +20,15 @@ same monitor, desktop, position and size.
   workspace, only the monitor with the newly focused window changes. That
   includes Alt+Tab or a dock click onto a window on a hidden desktop, a
   notification opening its window, or an app raising itself.
+- **Dock click cycles through an app's windows.** With the dock set to
+  "Cycle through windows", each click on a focused app goes to its next
+  window, wherever it is: monitors left to right, then desktop, then the
+  order the windows were opened. A window on a hidden desktop switches only
+  its own monitor. See [Dock](#dock).
+- **Games that move themselves between monitors stay put.** Fullscreen games
+  often jump to another monitor on their own. If one does that while its
+  desktop is hidden, it's moved back, so it doesn't end up on the other
+  monitor's desktops.
 - **Optional slide animation** that animates only the monitor that changed.
 - **"Desktop N" popup** on the monitor that changed.
 - **Top bar indicator** showing each monitor's current desktop, left to
@@ -55,6 +64,7 @@ or from the Extensions app.
 | Show popup on switch | on | "Desktop N" on the monitor that changed |
 | Show top bar indicator | on | Each monitor's desktop, left to right |
 | Slide animation | off | Slides only the monitor that changed |
+| Dock click cycles windows in order | on | See [Dock](#dock) |
 | Reopen windows at login | on | See below |
 | Never reopen | empty | Comma-separated app ids, e.g. `org.gnome.Nautilus` |
 | Debug logging | off | Writes `[pmd]` lines to the journal |
@@ -81,6 +91,26 @@ While the extension is enabled it sets:
 
 Your previous values are saved and **restored when you disable the
 extension**.
+
+## Dock
+
+Works with Ubuntu Dock and Dash to Dock. Set the dock's click action to
+**Cycle through windows**: in Ubuntu, **Settings → Ubuntu Desktop → Dock →
+Configure dock behavior**, or:
+
+```bash
+gsettings set org.gnome.shell.extensions.dash-to-dock click-action 'cycle-windows'
+```
+
+Clicking an app that isn't focused goes to its most recent window. Each
+further click goes to the next window in a fixed order (left monitor first,
+then by desktop, then opening order) and wraps around. Scrolling on the icon
+with the scroll action set to "Cycle through windows" uses the same order.
+
+The dock's own cycling orders windows by most-recently-used and forgets its
+place after 3 seconds, so slow clicks bounce between the two most recent
+windows. The extension replaces it with the fixed order. Turn off **Dock
+click cycles windows in order** to get the dock's version back.
 
 ## Session restore
 
@@ -187,6 +217,9 @@ journalctl --user -f -o cat | grep -F '[pmd]'
 | `EXTERNAL workspace switch` / `fix-up` | Something else switched workspace, and the correction applied |
 | `CALL move_resize_frame(…) … from …` | Other code moved or resized a window. The stack shows which file, e.g. another extension |
 | `RESIZE` | A window changed size |
+| `MINIMIZED` / `UNMINIMIZED` | A window was minimized or restored. Fullscreen games often minimize themselves when they lose focus |
+| `DOCK cycle N/M` | A dock click went to an app's window N of M |
+| `window on a hidden desktop moved itself` | A window (usually a game) jumped monitors while hidden and was moved back |
 | `labels rebuilt (monitors changed)` | A monitor was added or removed, or woke from sleep. Desktop numbers reset |
 | `session: …` | Session save and restore activity |
 
