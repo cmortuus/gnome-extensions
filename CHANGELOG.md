@@ -2,6 +2,14 @@
 
 ## Per-Monitor Desktops
 
+### 4 — 2026-12-02
+
+- Fix: clicking a game (or any X11/Proton/Wine window) on a hidden desktop
+  in the Overview, dock or Alt+Tab could send it away again instead of
+  bringing it forward. X11 windows take focus a moment after the switch, so
+  the extension picked the monitor of the previously focused window. It now
+  uses the window being activated.
+
 ### 3 — 2026-12-01
 
 - New: clicking a focused app in the dock goes to its next window, in a fixed

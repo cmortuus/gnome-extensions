@@ -105,6 +105,24 @@ export default class PerMonitorDesktops extends Extension {
         this._connect(this._settings, 'changed::show-indicator', () => this._syncIndicator());
         this._connect(this._settings, 'changed::debug', () => this._syncCallHooks());
         this._syncCallHooks();
+
+        // Remember which window a workspace switch is for. Main.activateWindow
+        // (overview, dock, Alt+Tab, notifications) switches through
+        // Workspace.activate_with_focus(window). The focus can't be used
+        // instead: X11 windows, which includes games running through
+        // Proton/Wine, take focus a moment after the switch.
+        const self = this;
+        this._origActivateWithFocus = Meta.Workspace.prototype.activate_with_focus;
+        const orig = this._origActivateWithFocus;
+        Meta.Workspace.prototype.activate_with_focus = function (window, time) {
+            const prev = self._activating;
+            self._activating = window;
+            try {
+                return orig.call(this, window, time);
+            } finally {
+                self._activating = prev;
+            }
+        };
         this._connect(Main.extensionManager, 'extension-state-changed', (m, ext) => {
             if (ext.uuid === TILING_ASSISTANT)
                 this._syncTilingAssistant();
@@ -150,6 +168,11 @@ export default class PerMonitorDesktops extends Extension {
         for (const [name, orig] of this._hooks ?? [])
             Meta.Window.prototype[name] = orig;
         this._hooks = null;
+        if (this._origActivateWithFocus) {
+            Meta.Workspace.prototype.activate_with_focus = this._origActivateWithFocus;
+            this._origActivateWithFocus = null;
+        }
+        this._activating = null;
 
         if (this._tilingAssistant && this._ourChange > 0)
             this._tilingAssistant._ignoreWsChange = false;
@@ -605,9 +628,10 @@ export default class PerMonitorDesktops extends Extension {
         this._log(`EXTERNAL workspace switch ws${from} -> ws${to}, via ${stack}` +
             `${spurious ? ' -> undoing (Desktop Icons refocus, not a real switch)' : ''}`);
         this._cancelFixup();
+        const target = this._activating;
         const run = spurious
             ? () => this._undoSwitch(from, to)
-            : () => this._fixupExternal(from, to);
+            : () => this._fixupExternal(from, to, target);
         const laters = global.compositor.get_laters();
         const id = laters.add(Meta.LaterType.BEFORE_REDRAW, () => {
             this._pendingFixup = null;
@@ -632,19 +656,31 @@ export default class PerMonitorDesktops extends Extension {
         }
     }
 
-    _fixupExternal(from, to) {
+    _fixupExternal(from, to, target = null) {
         if (this._wsManager.get_active_workspace_index() !== to)
             return; // already switched again; that switch has its own fix-up
         const wsTo = this._wsManager.get_workspace_by_index(to);
+        const usable = w => w && !w.is_on_all_workspaces() &&
+            w.located_on_workspace(wsTo) && !SKIP_TYPES.includes(w.get_window_type());
+        // Which monitor was this switch for? The window being activated if we
+        // know it, else the focused window, else the one under the cursor.
         const focus = global.display.focus_window;
-        const focusHere = focus && !focus.is_on_all_workspaces() &&
-            focus.located_on_workspace(wsTo) && !SKIP_TYPES.includes(focus.get_window_type());
-        const monitor = focusHere ? focus.get_monitor() : global.display.get_current_monitor();
+        let monitor, why;
+        if (usable(target)) {
+            monitor = target.get_monitor();
+            why = `activated window ${this._describe(target)}`;
+        } else if (usable(focus)) {
+            monitor = focus.get_monitor();
+            why = 'focused window';
+        } else {
+            monitor = global.display.get_current_monitor();
+            why = 'cursor';
+        }
         if (!this._labels[monitor])
             return;
 
         this._log(`  fix-up: keeping only mon${monitor} switched ` +
-            `(${focusHere ? 'focused window' : 'cursor'}), focus ${this._describe(focus)}, ` +
+            `(${why}), focus ${this._describe(focus)}, ` +
             `before: ${this._labelsText()}`);
 
         const animate = this._settings.get_boolean('animate') && !Main.overview.visible;
