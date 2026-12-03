@@ -2,6 +2,18 @@
 
 ## Per-Monitor Desktops
 
+### 5 — 2026-12-03
+
+- Fix: the Overview showed GNOME's real workspaces, so the thumbnails and
+  the Activities dots were in a meaningless order that changed after every
+  switch, and clicking a desktop could land you back on the one you were on
+  (the extension guessed the monitor from the focused window, not from where
+  you clicked). Now each monitor's workspaces and thumbnails show that
+  monitor's desktops in order with its own windows, and clicking one, or
+  scrolling, pressing Page Up/Down or swiping, switches only that monitor,
+  the same as the keyboard shortcuts. The Activities dots follow the primary
+  monitor.
+
 ### 4 — 2026-12-02
 
 - Fix: clicking a game (or any X11/Proton/Wine window) on a hidden desktop

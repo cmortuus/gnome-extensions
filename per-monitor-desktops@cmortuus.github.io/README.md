@@ -186,10 +186,13 @@ across the one monitor that changed.
 
 - **GNOME Shell 50 only.** Tested on Ubuntu, Wayland, two monitors. X11
   should work but hasn't been tested.
-- The **Overview** still shows GNOME's real workspaces, so its thumbnails
-  show windows from different monitors' desktops mixed together.
-- **Touchpad workspace swipes** use GNOME's own gesture animation, which
-  slides every monitor during the swipe.
+- In the **Overview**, each monitor's workspaces and thumbnails show that
+  monitor's own desktops in order (1, 2, 3, 4). Clicking a thumbnail or a
+  workspace, scrolling, Page Up/Down and touchpad swipes switch only the
+  monitor they happen on. The dots in the Activities button show the
+  primary monitor's desktop.
+- **Touchpad workspace swipes** outside the Overview use GNOME's own gesture
+  animation, which slides every monitor during the swipe.
 - Other extensions that manage workspaces, such as workspace indicators or
   matrix and grid workspace layouts, are likely to conflict.
 - **Tiling Assistant** (on by default in Ubuntu) untiles a window whenever
@@ -242,6 +245,7 @@ The extension is plain GJS with no build step. Code layout:
 |---|---|
 | `extension.js` | Label table, keybindings, switching, outside-switch fix-up, animation, indicator, debug logging |
 | `session.js` | Session save and restore, plus the logout/shutdown hooks |
+| `overview.js` | Per-monitor Overview: desktop-ordered workspaces and thumbnails, clicks, scroll and swipes |
 | `prefs.js` | Settings window |
 | `schemas/` | GSettings schema |
 

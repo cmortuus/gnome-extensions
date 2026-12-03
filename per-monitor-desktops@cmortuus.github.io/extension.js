@@ -19,6 +19,10 @@
 // on a hidden desktop, an app raising itself, overview clicks) get the same
 // swap applied right after, so they also only change one monitor.
 //
+// The Overview gets per-monitor views (overview.js): each monitor's
+// thumbnails and workspaces are shown in that monitor's desktop order, and
+// clicking one switches only that monitor.
+//
 // Debug logging: set the 'debug' key, then
 //     journalctl --user -f -o cat | grep '\[pmd\]'
 
@@ -35,6 +39,7 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {ExtensionState} from 'resource:///org/gnome/shell/misc/extensionUtils.js';
 
 import {SessionKeeper} from './session.js';
+import {OverviewPatch} from './overview.js';
 
 const MODES = Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW;
 
@@ -145,6 +150,9 @@ export default class PerMonitorDesktops extends Extension {
 
         this._syncIndicator();
 
+        this._overview = new OverviewPatch(this);
+        this._overview.enable();
+
         // Only a real login restores windows, not turning the extension on.
         const isLogin = Main.layoutManager._startingUp;
         this._session = new SessionKeeper(this);
@@ -155,6 +163,8 @@ export default class PerMonitorDesktops extends Extension {
     }
 
     disable() {
+        this._overview?.disable();
+        this._overview = null;
         this._session?.destroy();
         this._session = null;
         this._finishAnimation();
@@ -663,12 +673,16 @@ export default class PerMonitorDesktops extends Extension {
         const usable = w => w && !w.is_on_all_workspaces() &&
             w.located_on_workspace(wsTo) && !SKIP_TYPES.includes(w.get_window_type());
         // Which monitor was this switch for? The window being activated if we
-        // know it, else the focused window, else the one under the cursor.
+        // know it, else (in the Overview) the one under the cursor, where the
+        // click was, else the focused window, else the cursor again.
         const focus = global.display.focus_window;
         let monitor, why;
         if (usable(target)) {
             monitor = target.get_monitor();
             why = `activated window ${this._describe(target)}`;
+        } else if (Main.overview.visible) {
+            monitor = global.display.get_current_monitor();
+            why = 'cursor, in the Overview';
         } else if (usable(focus)) {
             monitor = focus.get_monitor();
             why = 'focused window';
@@ -879,6 +893,7 @@ export default class PerMonitorDesktops extends Extension {
     }
 
     _updateIndicator() {
+        this._overview?.sync();
         if (!this._indicator || !this._labels)
             return;
         const monitors = Main.layoutManager.monitors;
