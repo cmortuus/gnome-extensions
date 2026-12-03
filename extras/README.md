@@ -60,6 +60,16 @@ That's the game reacting to losing focus, as it would on Windows. The fix is
 to run the game inside a Wine *virtual desktop*: a window that holds the
 game, so the game itself never sees focus leave.
 
+In a virtual desktop the mouse isn't locked to the game, so with some games
+it can slide onto the other monitor when you turn the camera. Add `--grab`
+to also turn on Wine's `GrabFullscreen`, which keeps it inside the game.
+Try without it first: in some games (Just Cause 3, for one) it makes the
+camera misbehave.
+
+Not every game is happy in a virtual desktop. In Just Cause 3, mouse clicks
+often needed several presses to register. If that happens, undo it with
+`--off`.
+
 Find the game's Steam app id (in its store page URL), then:
 
 ```bash
