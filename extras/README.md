@@ -48,3 +48,32 @@ the background, so use Ctrl+Shift+Q.
 > Don't use `Requisite=graphical-session.target` on `xdg-desktop-portal.service`
 > instead. D-Bus doesn't retry the failed early start, and the portal then
 > never runs for the whole session.
+
+## wine-virtual-desktop.sh
+
+Keeps a fullscreen Proton/Wine game up on one monitor while you use the
+other. Without it, many games minimize, or drop out of fullscreen into a
+window, as soon as you click on the other monitor. With Debug logging on, the
+log shows `MINIMIZED "<game>"` right after the click.
+
+That's the game reacting to losing focus, as it would on Windows. The fix is
+to run the game inside a Wine *virtual desktop*: a window that holds the
+game, so the game itself never sees focus leave.
+
+Find the game's Steam app id (in its store page URL), then:
+
+```bash
+# enable, sized to the monitor you play on
+extras/wine-virtual-desktop.sh ~/.local/share/Steam/steamapps/compatdata/<APPID> 2560x1080
+# undo
+extras/wine-virtual-desktop.sh ~/.local/share/Steam/steamapps/compatdata/<APPID> --off
+```
+
+Use the `compatdata` folder of the Steam library the game is installed in.
+For the Steam snap, the default library is
+`~/snap/steam/common/.local/share/Steam`. If the game is running, the script
+waits for it to exit, because Wine rewrites the registry on exit. A backup
+of the registry is kept next to it as `user.reg.before-virtual-desktop.*`.
+
+The setting applies to the whole Proton prefix, which normally holds just
+that one game.
